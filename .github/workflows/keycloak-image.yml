@@ -1,8 +1,9 @@
 name: Keycloak Image
 
 # Upstream only publishes container images for the newest releases, while backports on the release/* branches get
-# tagged but never imaged. This workflow builds an image for every release tag of a maintained branch (a branch named
-# release/X.Y that is not archived) that is not yet in our registry. The registry itself is the state: no tracker needed.
+# tagged but never imaged. This workflow builds images for the release tags of maintained branches (a branch named
+# release/X.Y that is not archived): all tags of a line that has no image in our registry yet, otherwise only patches
+# newer than the newest existing image of that line. The registry itself is the state: no tracker needed.
 
 on:
   schedule:
@@ -81,9 +82,12 @@ jobs:
               echo "$v" >> build.txt
             done
           else
+            # A line without any image is built completely, a line with images only gets patches newer than its newest image
             while read -r v; do
-              grep -qxF "${v%.*}" branches.txt || continue
-              grep -qxF "$v" existing.txt && continue
+              line=${v%.*}
+              grep -qxF "$line" branches.txt || continue
+              newest=$({ grep -E "^${line//./\\.}\.[0-9]+$" existing.txt || true; } | sort -V | tail -n1)
+              [ -n "$newest" ] && [ "${v##*.}" -le "${newest##*.}" ] && continue
               echo "$v" >> build.txt
             done < tags.txt
           fi
