@@ -44,6 +44,12 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       count: ${{ steps.select.outputs.count }}
     steps:
+      # Must be the first step: checkout empties the workspace, which would delete the files written by the steps below
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Fetch upstream release branches and tags
         run: |
           set -euo pipefail
@@ -72,11 +78,6 @@ jobs:
             exit 1
           fi
           echo "Existing image tags: $(wc -l < existing.txt)"
-
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
 
       - name: Select versions to build
         id: select
