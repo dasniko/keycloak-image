@@ -1,9 +1,9 @@
-# Keycloak LTS Container Images
+# Keycloak Community LTS Container Images
 
-Maintained and provided by Mr. Keycloak - [@dasniko](https://github.com/dasniko) - [Niko Köbler](https://www.n-k.de)
+Maintained and provided by _Mr. Keycloak_ - [Niko Köbler](https://www.n-k.de) - [@dasniko](https://github.com/dasniko)
 
 The official Keycloak project only publishes container images for the latest releases.
-Bugfix releases of older, still maintained release lines (backports) are tagged in [keycloak/keycloak](https://github.com/keycloak/keycloak), but no image is published for them.
+Bugfix releases of older, still maintained release lines (backports) are tagged in [keycloak/keycloak](https://github.com/keycloak/keycloak), but no image and binaries are published for them.
 
 This repository builds images from these tags, using the upstream `Dockerfile` of the respective tag, and publishes them to `ghcr.io/dasniko/keycloak` for `linux/amd64` and `linux/arm64`:
 
@@ -18,7 +18,7 @@ When the base images (Red Hat UBI 9) get updated, e.g. with security fixes, the 
 Use `X.Y.Z-N` (or the image digest) if you need an image that never changes.
 
 ```shell
-docker run -p 8080:8080 ghcr.io/dasniko/keycloak:26.4 start-dev
+docker run -p 8080:8080 ghcr.io/dasniko/keycloak:latest start-dev
 ```
 
 These images are not official Keycloak images.
