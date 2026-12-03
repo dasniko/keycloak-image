@@ -11,14 +11,15 @@ The Keycloak source is available locally at `~/dev/keycloak` (may be behind upst
 
 ## How it works
 
-Everything lives in `.github/workflows/keycloak-image.yml` (no Dockerfile in this repo):
+Everything lives in `.github/workflows/keycloak-image.yml` and its helper `.github/scripts/base-images.sh` (no Dockerfile in this repo):
 
 - **discover** job: `git ls-remote` against upstream lists the non-archived `release/X.Y` branches ("maintained") and all `X.Y.Z` tags; `skopeo list-tags` lists what already exists in GHCR. A maintained line without any image in GHCR is built completely; a line that already has images only gets patches *newer* than its newest image (older gaps are deliberately not backfilled). So the **registry is the state** (no tracker issue, unlike the older tag-watcher approach in `keycloak-extensions-demo`). Branches moving to `archive/release/*` automatically stop being considered.
-- Floating tags are computed from *all upstream tags*, not from what was built: `X.Y` goes on the highest patch of a line, `latest` on the highest version overall. This keeps parallel matrix builds consistent.
+- **Base image check**: if a line has no new patch, discover compares the current digests of the base images in the newest image's upstream Dockerfile (`.github/scripts/base-images.sh list`) with the label `de.n-k.keycloak.base-images` of that image, and rebuilds it on mismatch (a missing label counts as mismatch). The build pins the Dockerfile's `FROM` lines to those digests (`base-images.sh pin`) so the label matches what was really used. Limitation: package updates in the UBI repos (e.g. OpenJDK) that don't come with a new base image are not detected.
+- **Tagging** (same scheme as upstream quay.io): every build gets the immutable `X.Y.Z-N` (N = highest existing build number of that version + 1, starting at 0) plus the moving `X.Y.Z`. Floating tags are computed from *all upstream tags*, not from what was built: `X.Y` goes on the highest patch of a line, `latest` on the highest version overall. This keeps parallel matrix builds consistent, and a manual rebuild of an older patch moves only its own `X.Y.Z`.
 - **build** job (matrix, max 4 parallel): checks out upstream at the tag, uses the JDK version from that tag's `.github/actions/java-setup/action.yml` (fallback 21), builds the distribution with `./mvnw package -DskipTests -pl quarkus/dist -am`, then builds the image with the **tag's own** `quarkus/container/Dockerfile`, passing the local tarball via `KEYCLOAK_DIST` (the upstream-documented local build path). A single-arch amd64 smoke test (`--version`) runs before the multi-arch (amd64 + arm64 via QEMU) push.
 - Upstream labels (maintainer, vendor, `org.opencontainers.image.source`) are overridden: the image must not look like an official Keycloak build, and `image.source` must point at this repo so GHCR links the package to it.
 
-Manual runs (`workflow_dispatch`): `versions` = space-separated list to force (re)build (bypasses the existence and maintained-branch check), `dry-run` = only print the plan in the job summary.
+Manual runs (`workflow_dispatch`): `versions` = space-separated list to (re)build as next build number (bypasses all automatic selection), `dry-run` = only print the plan in the job summary.
 
 ## Conventions
 

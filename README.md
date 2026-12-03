@@ -9,9 +9,13 @@ This repository builds images from these tags, using the upstream `Dockerfile` o
 
 | Tag | Points to |
 |---|---|
-| `X.Y.Z` | exactly this Keycloak version, e.g. `26.4.18` |
-| `X.Y` | the latest patch version of this release line, e.g. `26.4` |
-| `latest` | the latest Keycloak version overall |
+| `X.Y.Z-N` | exactly this build of this Keycloak version, e.g. `26.4.18-0`; never changes |
+| `X.Y.Z` | the latest build of this Keycloak version, e.g. `26.4.18` |
+| `X.Y` | the latest build of the latest patch version of this release line, e.g. `26.4` |
+| `latest` | the latest build of the latest Keycloak version overall |
+
+When the base images (Red Hat UBI 9) get updated, e.g. with security fixes, the latest patch version of each release line is rebuilt automatically with an incremented build number `N`.
+Use `X.Y.Z-N` (or the image digest) if you need an image that never changes.
 
 ```shell
 docker run -p 8080:8080 ghcr.io/dasniko/keycloak:26.4 start-dev

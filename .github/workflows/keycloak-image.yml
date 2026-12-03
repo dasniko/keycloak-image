@@ -3,7 +3,9 @@ name: Keycloak Image
 # Upstream only publishes container images for the newest releases, while backports on the release/* branches get
 # tagged but never imaged. This workflow builds images for the release tags of maintained branches (a branch named
 # release/X.Y that is not archived): all tags of a line that has no image in our registry yet, otherwise only patches
-# newer than the newest existing image of that line. The registry itself is the state: no tracker needed.
+# newer than the newest existing image of that line. Without a new patch, the newest image of a line is rebuilt when its
+# base images changed (e.g. CVE fixes). Every build is tagged X.Y.Z-N (immutable, N = build number starting at 0) and
+# X.Y.Z (newest build). The registry itself is the state: no tracker needed.
 
 on:
   schedule:
@@ -11,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: 'Space-separated versions to (re)build regardless of existing images, e.g. "26.6.7 26.4.16". Empty = auto-detect.'
+        description: 'Space-separated versions to (re)build as next build number, e.g. "26.6.7 26.4.16". Empty = auto-detect.'
         required: false
         default: ''
       dry-run:
@@ -30,6 +32,8 @@ env:
   UPSTREAM_REPO: keycloak/keycloak
   IMAGE: ghcr.io/dasniko/keycloak
   TAG_REGEX: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  # Pinned base images of a build ("<ref>@<digest>", space-separated), compared by the base image check
+  BASE_IMAGES_LABEL: de.n-k.keycloak.base-images
 
 jobs:
   discover:
@@ -69,53 +73,80 @@ jobs:
           fi
           echo "Existing image tags: $(wc -l < existing.txt)"
 
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Select versions to build
         id: select
         env:
           INPUT_VERSIONS: ${{ inputs.versions }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          : > build.txt
+          : > build.txt # "<version> <reason>" per line
           if [ -n "${INPUT_VERSIONS// /}" ]; then
             for v in $INPUT_VERSIONS; do
               grep -qxF "$v" tags.txt || { echo "::error::$v is not an upstream release tag"; exit 1; }
-              echo "$v" >> build.txt
+              echo "$v manual" >> build.txt
             done
           else
-            # A line without any image is built completely, a line with images only gets patches newer than its newest image
-            while read -r v; do
-              line=${v%.*}
-              grep -qxF "$line" branches.txt || continue
-              newest=$({ grep -E "^${line//./\\.}\.[0-9]+$" existing.txt || true; } | sort -V | tail -n1)
-              [ -n "$newest" ] && [ "${v##*.}" -le "${newest##*.}" ] && continue
-              echo "$v" >> build.txt
-            done < tags.txt
+            while read -r line <&3; do
+              re="^${line//./\\.}\.[0-9]+$"
+              newest=$({ grep -E "$re" existing.txt || true; } | sort -V | tail -n1)
+              # A line without any image is built completely, a line with images only gets patches newer than its newest image
+              new=0
+              while read -r v; do
+                [ -n "$v" ] || continue
+                if [ -z "$newest" ] || [ "${v##*.}" -gt "${newest##*.}" ]; then
+                  echo "$v new" >> build.txt
+                  new=1
+                fi
+              done <<< "$({ grep -E "$re" tags.txt || true; })"
+              # Without a new patch, rebuild the newest image of the line if its base images changed since it was built
+              if [ "$new" = 0 ] && [ -n "$newest" ]; then
+                curl -fsSL -o Dockerfile \
+                  "https://raw.githubusercontent.com/$UPSTREAM_REPO/refs/tags/$newest/quarkus/container/Dockerfile"
+                current=$(.github/scripts/base-images.sh list Dockerfile | paste -sd' ' -)
+                built=$(skopeo inspect --creds "$GITHUB_ACTOR:$GH_TOKEN" "docker://$IMAGE:$newest" \
+                  | jq -r --arg label "$BASE_IMAGES_LABEL" '.Labels[$label] // ""')
+                if [ "$current" != "$built" ]; then
+                  echo "Base images of $newest changed: [${built:-unknown}] -> [$current]"
+                  echo "$newest base-image" >> build.txt
+                fi
+              fi
+            done 3< branches.txt
           fi
           sort -Vu -o build.txt build.txt
 
           # Floating tags are derived from all upstream tags (not from what was built), so parallel builds agree on them.
+          # Each build gets the next build number of its version (X.Y.Z-N, starting at 0), X.Y.Z points to the newest build.
           latest=$(tail -n1 tags.txt)
           {
             echo "### Versions to build"
             echo
-            echo "| Version | Image tags |"
-            echo "|---|---|"
+            echo "| Version | Reason | Image tags |"
+            echo "|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           : > matrix.jsonl
-          while read -r v; do
+          while read -r v reason; do
             line=${v%.*}
             line_max=$(grep -E "^${line//./\\.}\.[0-9]+$" tags.txt | tail -n1)
-            tags="$IMAGE:$v"
+            last=$({ grep -E "^${v//./\\.}-[0-9]+$" existing.txt || true; } | sed 's/.*-//' | sort -n | tail -n1)
+            build=$(( ${last:--1} + 1 ))
+            tags="$IMAGE:$v-$build,$IMAGE:$v"
             [ "$v" = "$line_max" ] && tags+=",$IMAGE:$line"
             [ "$v" = "$latest" ] && tags+=",$IMAGE:latest"
-            jq -nc --arg version "$v" --arg tags "$tags" '{version: $version, tags: $tags}' >> matrix.jsonl
-            echo "| $v | ${tags//,/<br>} |" >> "$GITHUB_STEP_SUMMARY"
+            jq -nc --arg version "$v" --arg build "$build" --arg tags "$tags" \
+              '{version: $version, build: $build, tags: $tags}' >> matrix.jsonl
+            echo "| $v-$build | $reason | ${tags//,/<br>} |" >> "$GITHUB_STEP_SUMMARY"
           done < build.txt
 
           count=$(wc -l < build.txt | tr -d ' ')
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "matrix=$(jq -sc '{include: .}' matrix.jsonl)" >> "$GITHUB_OUTPUT"
-          echo "Versions to build ($count): $(paste -sd' ' build.txt)"
+          echo "Versions to build ($count): $(jq -r '"\(.version)-\(.build)"' matrix.jsonl | paste -sd' ' -)"
           if [ "$count" -gt 256 ]; then
             echo "::error::$count versions exceed the matrix limit of 256, build them in chunks via the versions input"
             exit 1
@@ -133,12 +164,18 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
-    name: build ${{ matrix.version }}
+    name: build ${{ matrix.version }}-${{ matrix.build }}
     env:
       VERSION: ${{ matrix.version }}
       # The step summary is enough, no need for a build record artifact per build step
       DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          path: self
+          persist-credentials: false
+
       - name: Checkout Keycloak ${{ matrix.version }}
         uses: actions/checkout@v7
         with:
@@ -172,6 +209,15 @@ jobs:
           dist="quarkus/dist/target/keycloak-$VERSION.tar.gz"
           test -f "$dist" || { echo "::error::$dist not found"; ls -l quarkus/dist/target; exit 1; }
           cp "$dist" quarkus/container/
+
+      # Both builds below must use the same base images that get recorded in the label for the base image check
+      - name: Pin base images
+        id: base
+        run: |
+          set -euo pipefail
+          images=$(self/.github/scripts/base-images.sh pin keycloak/quarkus/container/Dockerfile | paste -sd' ' -)
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "Base images: $images"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -224,3 +270,4 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ matrix.version }}
             org.opencontainers.image.description=Keycloak Server Image, built from the upstream ${{ matrix.version }} tag (unofficial)
+            ${{ env.BASE_IMAGES_LABEL }}=${{ steps.base.outputs.images }}
