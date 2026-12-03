@@ -1,0 +1,218 @@
+name: Keycloak Image
+
+# Upstream only publishes container images for the newest releases, while backports on the release/* branches get
+# tagged but never imaged. This workflow builds an image for every release tag of a maintained branch (a branch named
+# release/X.Y that is not archived) that is not yet in our registry. The registry itself is the state: no tracker needed.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 'Space-separated versions to (re)build regardless of existing images, e.g. "26.6.7 26.4.16". Empty = auto-detect.'
+        required: false
+        default: ''
+      dry-run:
+        description: 'Only compute what would be built'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keycloak-image
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: keycloak/keycloak
+  IMAGE: ghcr.io/dasniko/keycloak
+  TAG_REGEX: '^[0-9]+\.[0-9]+\.[0-9]+$'
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    steps:
+      - name: Fetch upstream release branches and tags
+        run: |
+          set -euo pipefail
+          url="https://github.com/$UPSTREAM_REPO.git"
+          git ls-remote --heads "$url" 'refs/heads/release/*' | awk '{print $2}' \
+            | sed -nE 's#^refs/heads/release/([0-9]+\.[0-9]+)$#\1#p' | sort -Vu > branches.txt
+          git ls-remote --tags --refs "$url" | awk '{print $2}' | sed 's#^refs/tags/##' \
+            | { grep -E "$TAG_REGEX" || true; } | sort -Vu > tags.txt
+          echo "Maintained release branches: $(paste -sd' ' branches.txt)"
+          echo "Upstream release tags: $(wc -l < tags.txt)"
+          [ -s branches.txt ] && [ -s tags.txt ] || { echo "::error::No upstream branches or tags found"; exit 1; }
+
+      - name: Fetch existing image tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if out=$(skopeo list-tags --creds "$GITHUB_ACTOR:$GH_TOKEN" "docker://$IMAGE" 2>&1); then
+            jq -r '.Tags[]' <<<"$out" | sort -u > existing.txt
+          elif grep -qiE 'name unknown|not found' <<<"$out"; then
+            echo "::notice::$IMAGE does not exist yet, treating as empty"
+            : > existing.txt
+          else
+            echo "$out" >&2
+            echo "::error::Could not list tags of $IMAGE"
+            exit 1
+          fi
+          echo "Existing image tags: $(wc -l < existing.txt)"
+
+      - name: Select versions to build
+        id: select
+        env:
+          INPUT_VERSIONS: ${{ inputs.versions }}
+        run: |
+          set -euo pipefail
+          : > build.txt
+          if [ -n "${INPUT_VERSIONS// /}" ]; then
+            for v in $INPUT_VERSIONS; do
+              grep -qxF "$v" tags.txt || { echo "::error::$v is not an upstream release tag"; exit 1; }
+              echo "$v" >> build.txt
+            done
+          else
+            while read -r v; do
+              grep -qxF "${v%.*}" branches.txt || continue
+              grep -qxF "$v" existing.txt && continue
+              echo "$v" >> build.txt
+            done < tags.txt
+          fi
+          sort -Vu -o build.txt build.txt
+
+          # Floating tags are derived from all upstream tags (not from what was built), so parallel builds agree on them.
+          latest=$(tail -n1 tags.txt)
+          {
+            echo "### Versions to build"
+            echo
+            echo "| Version | Image tags |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          : > matrix.jsonl
+          while read -r v; do
+            line=${v%.*}
+            line_max=$(grep -E "^${line//./\\.}\.[0-9]+$" tags.txt | tail -n1)
+            tags="$IMAGE:$v"
+            [ "$v" = "$line_max" ] && tags+=",$IMAGE:$line"
+            [ "$v" = "$latest" ] && tags+=",$IMAGE:latest"
+            jq -nc --arg version "$v" --arg tags "$tags" '{version: $version, tags: $tags}' >> matrix.jsonl
+            echo "| $v | ${tags//,/<br>} |" >> "$GITHUB_STEP_SUMMARY"
+          done < build.txt
+
+          count=$(wc -l < build.txt | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -sc '{include: .}' matrix.jsonl)" >> "$GITHUB_OUTPUT"
+          echo "Versions to build ($count): $(paste -sd' ' build.txt)"
+          if [ "$count" -gt 256 ]; then
+            echo "::error::$count versions exceed the matrix limit of 256, build them in chunks via the versions input"
+            exit 1
+          fi
+
+  build:
+    needs: discover
+    if: needs.discover.outputs.count != '0' && !inputs.dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    name: build ${{ matrix.version }}
+    env:
+      VERSION: ${{ matrix.version }}
+    steps:
+      - name: Checkout Keycloak ${{ matrix.version }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: refs/tags/${{ matrix.version }}
+          path: keycloak
+          persist-credentials: false
+
+      # Use the JDK that upstream CI used for this very tag
+      - name: Determine JDK version
+        id: jdk
+        run: |
+          set -euo pipefail
+          jdk=$(yq -r '.inputs."java-version".default // ""' keycloak/.github/actions/java-setup/action.yml 2>/dev/null || true)
+          echo "version=${jdk:-21}" >> "$GITHUB_OUTPUT"
+          echo "Using JDK ${jdk:-21}"
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ steps.jdk.outputs.version }}
+          cache: maven
+          cache-dependency-path: keycloak/**/pom.xml
+
+      - name: Build distribution
+        working-directory: keycloak
+        run: |
+          set -euo pipefail
+          ./mvnw -B -nsu -e package -DskipTests -pl quarkus/dist -am
+          dist="quarkus/dist/target/keycloak-$VERSION.tar.gz"
+          test -f "$dist" || { echo "::error::$dist not found"; ls -l quarkus/dist/target; exit 1; }
+          cp "$dist" quarkus/container/
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: keycloak/quarkus/container
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: local/keycloak:smoke
+          build-args: |
+            KEYCLOAK_VERSION=${{ matrix.version }}
+            KEYCLOAK_DIST=keycloak-${{ matrix.version }}.tar.gz
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker run --rm local/keycloak:smoke --version | tee version.txt
+          grep -qF "Keycloak $VERSION" version.txt
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: keycloak/quarkus/container
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ matrix.tags }}
+          build-args: |
+            KEYCLOAK_VERSION=${{ matrix.version }}
+            KEYCLOAK_DIST=keycloak-${{ matrix.version }}.tar.gz
+          # Override upstream labels: this image is not an official Keycloak build
+          labels: |
+            maintainer=Niko Köbler (https://www.n-k.de)
+            vendor=Niko Köbler (https://www.n-k.de)
+            org.opencontainers.image.vendor=Niko Köbler (https://www.n-k.de)
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ matrix.version }}
+            org.opencontainers.image.description=Keycloak Server Image, built from the upstream ${{ matrix.version }} tag (unofficial)
