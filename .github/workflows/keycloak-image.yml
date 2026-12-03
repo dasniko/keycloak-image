@@ -132,6 +132,8 @@ jobs:
     name: build ${{ matrix.version }}
     env:
       VERSION: ${{ matrix.version }}
+      # The step summary is enough, no need for a build record artifact per build step
+      DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
       - name: Checkout Keycloak ${{ matrix.version }}
         uses: actions/checkout@v7
