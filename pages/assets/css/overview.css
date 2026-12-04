@@ -113,3 +113,23 @@ code {
 	.wrapper.style4 dd {
 		margin: 0;
 	}
+
+/* Footer */
+
+.wrapper.style4 footer .maintainer {
+	color: #fff;
+	margin-bottom: 0.5em;
+}
+
+	.wrapper.style4 footer .maintainer a {
+		color: #fff;
+		font-weight: 600;
+	}
+
+	.wrapper.style4 footer .maintainer .icon {
+		color: #EA8A95;
+	}
+
+.wrapper.style4 footer .disclaimer {
+	font-size: 0.85em;
+}

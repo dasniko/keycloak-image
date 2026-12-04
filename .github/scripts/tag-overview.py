@@ -217,6 +217,13 @@ def render(image, builds):
 						To get exactly one image forever, pull by digest (the copy button next to each digest gives you the full reference).
 					</p>
 					<footer>
+						<p class="maintainer">
+							Maintained with <span class="icon solid fa-heart" title="love"><span class="label">love</span></span>
+							by <a href="https://github.com/dasniko">dasniko</a>
+						</p>
+						<p class="disclaimer">
+							Provided as is, without warranties or support of any kind. Use at your own risk.
+						</p>
 						<ul id="copyright">
 							<li>Not an official Keycloak image</li><li>Generated {generated}</li><li>Design: <a href="https://html5up.net">HTML5 UP</a></li>
 						</ul>
