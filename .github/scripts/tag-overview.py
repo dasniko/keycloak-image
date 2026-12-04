@@ -163,7 +163,7 @@ def render(image, builds):
 -->
 <html lang="en">
 	<head>
-		<title>{image} &ndash; Builds and Digests</title>
+		<title>Keycloak Community Container Images</title>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="stylesheet" href="{FONT_AWESOME}" />
@@ -185,7 +185,7 @@ def render(image, builds):
 			<article id="top" class="wrapper style1">
 				<div class="container">
 					<header>
-						<h1>Keycloak <strong>Container Images</strong></h1>
+						<h1>Keycloak <strong>Community Container Images</strong></h1>
 					</header>
 					<p>
 						Unofficial Keycloak container images, including bugfix releases of maintained release lines
