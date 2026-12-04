@@ -25,6 +25,11 @@ BUILD_TAG = re.compile(r"^(\d+)\.(\d+)\.(\d+)-(\d+)$")
 BASE_IMAGES_LABEL = os.environ.get("BASE_IMAGES_LABEL", "de.n-k.keycloak.base-images")
 PAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pages")
 FONT_AWESOME = "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
+TITLE = "Keycloak Community Container Images"
+DESCRIPTION = ("Automatically built Keycloak container images for all bugfix releases of maintained release lines, "
+	"with all builds, tags and digests at a glance.")
+# JPEG on purpose: WebP isn't reliably shown in link previews (e.g. LinkedIn, older WhatsApp clients)
+SOCIAL_IMAGE = "https://www.n-k.de/images/keycloak-community-container-images.jpg"
 
 
 class Registry:
@@ -154,6 +159,13 @@ def render(image, builds):
 		for i, (line, line_builds) in enumerate(lines.items()))
 	generated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 	image = e(image)
+	# GitHub Pages URL of the repository, for og:url (left out when rendered outside of GitHub Actions)
+	page_url = ""
+	if os.environ.get("GITHUB_REPOSITORY"):
+		owner, name = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+		page_url = f"""
+		<link rel="canonical" href="https://{e(owner.lower())}.github.io/{e(name)}/" />
+		<meta property="og:url" content="https://{e(owner.lower())}.github.io/{e(name)}/" />"""
 
 	return f"""<!DOCTYPE HTML>
 <!--
@@ -163,9 +175,19 @@ def render(image, builds):
 -->
 <html lang="en">
 	<head>
-		<title>Keycloak Community Container Images</title>
 		<meta charset="utf-8" />
+		<title>{TITLE}</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="description" content="{e(DESCRIPTION)}" />{page_url}
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="{TITLE}" />
+		<meta property="og:description" content="{e(DESCRIPTION)}" />
+		<meta property="og:image" content="{SOCIAL_IMAGE}" />
+		<meta property="og:image:type" content="image/jpeg" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="{TITLE}" />
+		<meta name="twitter:card" content="summary_large_image" />
 		<link rel="stylesheet" href="{FONT_AWESOME}" />
 		<link rel="stylesheet" href="assets/css/main.css" />
 		<link rel="stylesheet" href="assets/css/overview.css" />
