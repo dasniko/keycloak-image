@@ -17,6 +17,8 @@ This repository builds images from these tags, using the upstream `Dockerfile` o
 When the base images (Red Hat UBI 9) get updated, e.g. with security fixes, the latest patch version of each release line is rebuilt automatically with an incremented build number `N`.
 Use `X.Y.Z-N` (or the image digest) if you need an image that never changes.
 
+All available builds, the tags currently pointing to them and their digests are listed at **<https://dasniko.github.io/keycloak-image/>**.
+
 ```shell
 docker run -p 8080:8080 ghcr.io/dasniko/keycloak:latest start-dev
 ```

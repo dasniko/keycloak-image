@@ -20,6 +20,10 @@ on:
         description: 'Only compute what would be built'
         type: boolean
         default: false
+      tag-overview:
+        description: 'Regenerate the tag overview page even if nothing was built'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -272,3 +276,36 @@ jobs:
             org.opencontainers.image.version=${{ matrix.version }}
             org.opencontainers.image.description=Keycloak Server Image, built from the upstream ${{ matrix.version }} tag (unofficial)
             ${{ env.BASE_IMAGES_LABEL }}=${{ steps.base.outputs.images }}
+
+  # Static overview of all builds and their digests on GitHub Pages, rendered from the registry
+  tag-overview:
+    needs: [discover, build]
+    # Also after partially failed builds, as the successful ones were pushed
+    if: >-
+      !cancelled() && needs.discover.result == 'success'
+      && (needs.build.result == 'success' || needs.build.result == 'failure' || inputs.tag-overview)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Render tag overview
+        run: python3 .github/scripts/tag-overview.py "$IMAGE" site/index.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
