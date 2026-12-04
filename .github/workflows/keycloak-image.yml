@@ -9,7 +9,7 @@ name: Keycloak Image
 
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       versions:
