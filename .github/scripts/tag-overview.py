@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Renders a static HTML page listing every build (X.Y.Z-N) of a public GHCR image with its digest.
+"""Renders a static HTML site listing every build (X.Y.Z-N) of a public GHCR image with its digest.
 
-Usage: tag-overview.py <image, e.g. ghcr.io/dasniko/keycloak> <output file>
+Usage: tag-overview.py <image, e.g. ghcr.io/dasniko/keycloak> <output directory>
 
 All data is read from the registry (anonymous pull token), so the page always reflects what is really published.
+The layout is the Miniport theme by HTML5 UP (CC BY 3.0), its static files are copied from pages/ in this repository.
 """
 import datetime
 import html
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.request
 
@@ -21,6 +23,8 @@ ACCEPT = ", ".join([
 ])
 BUILD_TAG = re.compile(r"^(\d+)\.(\d+)\.(\d+)-(\d+)$")
 BASE_IMAGES_LABEL = os.environ.get("BASE_IMAGES_LABEL", "de.n-k.keycloak.base-images")
+PAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pages")
+FONT_AWESOME = "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
 
 
 class Registry:
@@ -80,92 +84,154 @@ def build_info(registry, tag):
 	}
 
 
+def e(value):
+	return html.escape(str(value))
+
+
 def base_image_html(ref):
 	name, _, digest = ref.partition("@")
-	short = name.rsplit("/", 1)[-1]
-	return f'<span title="{html.escape(ref)}">{html.escape(short)} <code>{html.escape(digest[7:19])}</code></span>'
+	return f'<span title="{e(ref)}">{e(name.rsplit("/", 1)[-1])} <code>{e(digest[7:19])}</code></span>'
 
 
-def row_html(build):
-	superseded = not build["aliases"]
-	aliases = " ".join(f"<code>{html.escape(a)}</code>" for a in build["aliases"]) or "<em>superseded by a newer build</em>"
-	digest = html.escape(build["digest"])
+def row_html(image, build):
+	aliases = "".join(f'<span class="tag{" latest" if a == "latest" else ""}">{e(a)}</span>' for a in build["aliases"])
+	reference = f"{image}@{build['digest']}"
 	return f"""
-			<tr{' class="superseded"' if superseded else ''}>
-				<td><code>{html.escape(build["tag"])}</code></td>
-				<td>{aliases}</td>
-				<td class="digest"><code>{digest}</code> <button type="button" data-copy="{digest}" title="Copy digest">copy</button></td>
-				<td>{html.escape(build["created"])}</td>
-				<td>{"<br>".join(html.escape(p) for p in build["platforms"])}</td>
-				<td>{"<br>".join(base_image_html(b) for b in build["base_images"]) or "&ndash;"}</td>
-			</tr>"""
+								<tr{' class="superseded" title="Superseded by a newer build"' if not build["aliases"] else ""}>
+									<td><code>{e(build["tag"])}</code></td>
+									<td>{aliases or "&ndash;"}</td>
+									<td>
+										<code title="{e(build["digest"])}">{e(build["digest"][:19])}&hellip;</code>
+										<button type="button" class="copy icon solid fa-copy" data-copy="{e(reference)}"
+											title="Copy {e(reference)}"><span class="label">Copy</span></button>
+									</td>
+									<td>{e(build["created"])}</td>
+									<td>{", ".join(e(p.split("/", 1)[-1]) for p in build["platforms"])}</td>
+									<td>{"<br>".join(base_image_html(b) for b in build["base_images"]) or "&ndash;"}</td>
+								</tr>"""
+
+
+def line_html(image, line, builds, style):
+	anchor = "v" + line.replace(".", "-")
+	newest = builds[0]
+	return f"""
+		<!-- {e(line)} -->
+			<article id="{anchor}" class="wrapper {style}">
+				<div class="container">
+					<header>
+						<h2>Keycloak <strong>{e(line)}</strong></h2>
+						<p>Newest build: <code>{e(newest["tag"])}</code>, built {e(newest["created"])}</p>
+					</header>
+					<div class="box builds">
+						<table class="default">
+							<thead>
+								<tr><th>Build</th><th>Tags</th><th>Digest</th><th>Built</th><th>Platforms</th><th>Base images</th></tr>
+							</thead>
+							<tbody>{"".join(row_html(image, b) for b in builds)}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</article>
+"""
 
 
 def render(image, builds):
 	lines = {}
 	for build in sorted(builds, key=lambda b: b["version"], reverse=True):
-		lines.setdefault(build["version"][:2], []).append(build)
-	sections = "".join(f"""
-	<section>
-		<h2>{major}.{minor}</h2>
-		<table>
-			<colgroup><col style="width: 8rem"><col style="width: 12rem"><col><col style="width: 7rem"><col style="width: 7rem"><col style="width: 13rem"></colgroup>
-			<thead>
-				<tr><th>Build</th><th>Also tagged as</th><th>Digest</th><th>Built</th><th>Platforms</th><th>Base images</th></tr>
-			</thead>
-			<tbody>{"".join(row_html(b) for b in line_builds)}
-			</tbody>
-		</table>
-	</section>""" for (major, minor), line_builds in lines.items())
+		lines.setdefault(f"{build['version'][0]}.{build['version'][1]}", []).append(build)
 
-	repo = ""
+	repo_url = None
 	if os.environ.get("GITHUB_REPOSITORY"):
-		url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}"
-		repo = f' Built by <a href="{html.escape(url)}">{html.escape(url.split("://", 1)[1])}</a>.'
+		repo_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ['GITHUB_REPOSITORY']}"
+	repo_button = f"""
+							<a href="{e(repo_url)}" class="button large icon brands fa-github">&nbsp; Source on GitHub</a>""" if repo_url else ""
+	nav = "".join(f'<li><a href="#v{line.replace(".", "-")}">{e(line)}</a></li>' for line in lines)
+	first = next(iter(lines), None)
+	browse_button = f"""
+							<a href="#v{first.replace(".", "-")}" class="button large">Browse builds</a>""" if first else ""
+	sections = "".join(line_html(image, line, line_builds, ("style2", "style3")[i % 2])
+		for i, (line, line_builds) in enumerate(lines.items()))
 	generated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-	image = html.escape(image)
+	image = e(image)
 
-	return f"""<!DOCTYPE html>
+	return f"""<!DOCTYPE HTML>
+<!--
+	Layout: Miniport by HTML5 UP
+	html5up.net | @ajlkn
+	Free for personal and commercial use under the CCA 3.0 license (html5up.net/license)
+-->
 <html lang="en">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>{image} &ndash; Image Tags</title>
-	<style>
-		:root {{ color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --head: #f3f4f6; }}
-		@media (prefers-color-scheme: dark) {{ :root {{ --muted: #9ca3af; --line: #374151; --head: #1f2937; }} }}
-		body {{ font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 90rem; padding: 0 1rem; line-height: 1.5; }}
-		h1 {{ margin-bottom: .25rem; }}
-		.intro, .superseded, footer {{ color: var(--muted); }}
-		table {{ border-collapse: collapse; width: 100%; font-size: .9rem; table-layout: fixed; }}
-		th, td {{ border-bottom: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }}
-		th {{ background: var(--head); }}
-		code {{ font-family: ui-monospace, monospace; }}
-		.nowrap {{ white-space: nowrap; }}
-		td.digest code {{ word-break: break-all; }}
-		button {{ font-size: .75rem; cursor: pointer; }}
-		section {{ margin-top: 2rem; }}
-	</style>
-</head>
-<body>
-	<h1><code>{image}</code></h1>
-	<p class="intro">
-		Unofficial Keycloak container images, including bugfix releases of maintained release lines that upstream doesn't publish images for.{repo}
-	</p>
-	<p>
-		Every build has an immutable tag <code>X.Y.Z-N</code>. The tags <code>X.Y.Z</code>, <code>X.Y</code> and <code>latest</code> move to the newest build.
-		To get exactly one image forever, pull by digest: <code class="nowrap">docker pull {image}@sha256:&hellip;</code>
-	</p>
-	{sections}
-	<footer><p>Generated {generated}</p></footer>
-	<script>
-		document.querySelectorAll("button[data-copy]").forEach(button => button.addEventListener("click", () =>
-			navigator.clipboard.writeText(button.dataset.copy).then(() => {{
-				button.textContent = "copied";
-				setTimeout(() => button.textContent = "copy", 1500);
-			}})));
-	</script>
-</body>
+	<head>
+		<title>{image} &ndash; Builds and Digests</title>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="{FONT_AWESOME}" />
+		<link rel="stylesheet" href="assets/css/main.css" />
+		<link rel="stylesheet" href="assets/css/overview.css" />
+	</head>
+	<body>
+
+		<!-- Nav -->
+			<nav id="nav">
+				<ul class="container">
+					<li><a href="#top">Top</a></li>
+					{nav}
+					<li><a href="#tags">Tags</a></li>
+				</ul>
+			</nav>
+
+		<!-- Home -->
+			<article id="top" class="wrapper style1">
+				<div class="container">
+					<header>
+						<h1>Keycloak <strong>Container Images</strong></h1>
+					</header>
+					<p>
+						Unofficial Keycloak container images, including bugfix releases of maintained release lines
+						that the Keycloak project doesn't publish images for.
+						Every build listed here is available from the GitHub Container Registry:
+					</p>
+					<code class="pull">docker pull {image}:latest</code>
+					<ul class="actions">
+						<li>{browse_button}</li>
+						<li>{repo_button}</li>
+					</ul>
+				</div>
+			</article>
+{sections}
+		<!-- Tags -->
+			<article id="tags" class="wrapper style4">
+				<div class="container medium">
+					<header>
+						<h2>Which tag should I use?</h2>
+					</header>
+					<dl>
+						<dt><code>X.Y.Z-N</code></dt><dd>Exactly this build of this Keycloak version. Never changes.</dd>
+						<dt><code>X.Y.Z</code></dt><dd>The newest build of this Keycloak version.</dd>
+						<dt><code>X.Y</code></dt><dd>The newest build of the newest patch version of this release line.</dd>
+						<dt><code>latest</code></dt><dd>The newest build of the newest Keycloak version overall.</dd>
+					</dl>
+					<p>
+						When the base images get security fixes, the newest patch version of each release line is rebuilt with the next build number.
+						To get exactly one image forever, pull by digest (the copy button next to each digest gives you the full reference).
+					</p>
+					<footer>
+						<ul id="copyright">
+							<li>Not an official Keycloak image</li><li>Generated {generated}</li><li>Design: <a href="https://html5up.net">HTML5 UP</a></li>
+						</ul>
+					</footer>
+				</div>
+			</article>
+
+		<script>
+			document.querySelectorAll("button[data-copy]").forEach(button => button.addEventListener("click", () =>
+				navigator.clipboard.writeText(button.dataset.copy).then(() => {{
+					button.classList.add("copied");
+					setTimeout(() => button.classList.remove("copied"), 1500);
+				}})));
+		</script>
+	</body>
 </html>
 """
 
@@ -192,8 +258,8 @@ def main():
 	for build in builds.values():
 		build["aliases"].sort(key=lambda a: (a != "latest", -a.count("."), a))
 
-	os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
-	with open(output, "w", encoding="utf-8") as f:
+	shutil.copytree(PAGES_DIR, output, dirs_exist_ok=True)
+	with open(os.path.join(output, "index.html"), "w", encoding="utf-8") as f:
 		f.write(render(image, builds.values()))
 	print(f"Wrote {output} with {len(builds)} builds")
 

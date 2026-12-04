@@ -299,7 +299,7 @@ jobs:
           persist-credentials: false
 
       - name: Render tag overview
-        run: python3 .github/scripts/tag-overview.py "$IMAGE" site/index.html
+        run: python3 .github/scripts/tag-overview.py "$IMAGE" site
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
