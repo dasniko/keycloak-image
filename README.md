@@ -18,6 +18,7 @@ When the base images (Red Hat UBI 9) get updated, e.g. with security fixes, the 
 Use `X.Y.Z-N` (or the image digest) if you need an image that never changes.
 
 All available builds, the tags currently pointing to them and their digests are listed at **<https://dasniko.github.io/keycloak-image/>**.
+As there are no release notes for backport versions, each version links its upstream changes there: the commits since the previous patch version and, if there are any, the upgrade notes from the version's sources.
 
 ```shell
 docker run -p 8080:8080 ghcr.io/dasniko/keycloak:latest start-dev

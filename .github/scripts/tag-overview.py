@@ -3,7 +3,9 @@
 
 Usage: tag-overview.py <image, e.g. ghcr.io/dasniko/keycloak> <output directory>
 
-All data is read from the registry (anonymous pull token), so the page always reflects what is really published.
+All build data is read from the registry (anonymous pull token), so the page always reflects what is really published.
+Per Keycloak version it links the upstream changes: the commits since the previous patch version (upstream has no release notes
+for backports) and the upgrade notes from the tag's sources, if there are any (checked anonymously on raw.githubusercontent.com).
 The layout is the Miniport theme by HTML5 UP (CC BY 3.0), its static files are copied from pages/ in this repository.
 """
 import datetime
@@ -13,6 +15,7 @@ import os
 import re
 import shutil
 import sys
+import urllib.error
 import urllib.request
 
 ACCEPT = ", ".join([
@@ -30,6 +33,8 @@ DESCRIPTION = ("Automatically built Keycloak container images for all bugfix rel
 	"with all builds, tags and digests at a glance.")
 # JPEG on purpose: WebP isn't reliably shown in link previews (e.g. LinkedIn, older WhatsApp clients)
 SOCIAL_IMAGE = "https://www.n-k.de/images/keycloak-community-container-images.jpg"
+UPSTREAM = "https://github.com/keycloak/keycloak"
+UPGRADE_NOTES = "docs/documentation/upgrading/topics/changes/changes-{}_{}_{}.adoc"
 
 
 class Registry:
@@ -89,6 +94,20 @@ def build_info(registry, tag):
 	}
 
 
+def has_upgrade_notes(version):
+	"""Upstream only adds an upgrade notes file for patch versions with notable changes."""
+	tag = ".".join(map(str, version))
+	req = urllib.request.Request(f"https://raw.githubusercontent.com/keycloak/keycloak/{tag}/{UPGRADE_NOTES.format(*version)}",
+		method="HEAD")
+	try:
+		with urllib.request.urlopen(req):
+			return True
+	except urllib.error.HTTPError as error:
+		if error.code == 404:
+			return False
+		raise
+
+
 def e(value):
 	return html.escape(str(value))
 
@@ -98,6 +117,20 @@ def base_image_html(ref):
 	return f'<span title="{e(ref)}">{e(name.rsplit("/", 1)[-1])} <code>{e(digest[7:19])}</code></span>'
 
 
+def changes_html(build):
+	major, minor, patch = build["version"][:3]
+	version = f"{major}.{minor}.{patch}"
+	# Upstream patch numbers have no gaps, so the predecessor is always Z-1; X.Y.0 has official release notes instead
+	if patch == 0:
+		links = [f'<a href="{UPSTREAM}/releases/tag/{version}">Release notes</a>']
+	else:
+		previous = f"{major}.{minor}.{patch - 1}"
+		links = [f'<a href="{UPSTREAM}/compare/{previous}...{version}" title="Commits since {previous}">Commits</a>']
+	if build["upgrade_notes"]:
+		links.append(f'<a href="{UPSTREAM}/blob/{version}/{UPGRADE_NOTES.format(major, minor, patch)}">Upgrade notes</a>')
+	return "<br>".join(links)
+
+
 def row_html(image, build):
 	aliases = "".join(f'<span class="tag{" latest" if a == "latest" else ""}">{e(a)}</span>' for a in build["aliases"])
 	reference = f"{image}@{build['digest']}"
@@ -105,6 +138,7 @@ def row_html(image, build):
 								<tr{' class="superseded" title="Superseded by a newer build"' if not build["aliases"] else ""}>
 									<td><code>{e(build["tag"])}</code></td>
 									<td>{aliases or "&ndash;"}</td>
+									<td>{changes_html(build)}</td>
 									<td>
 										<code title="{e(build["digest"])}">{e(build["digest"][:19])}&hellip;</code>
 										<button type="button" class="copy icon solid fa-copy" data-copy="{e(reference)}"
@@ -130,7 +164,7 @@ def line_html(image, line, builds, style):
 					<div class="box builds">
 						<table class="default">
 							<thead>
-								<tr><th>Build</th><th>Tags</th><th>Digest</th><th>Built</th><th>Platforms</th><th>Base images</th></tr>
+								<tr><th>Build</th><th>Tags</th><th>Changes</th><th>Digest</th><th>Built</th><th>Platforms</th><th>Base images</th></tr>
 							</thead>
 							<tbody>{"".join(row_html(image, b) for b in builds)}
 							</tbody>
@@ -288,8 +322,13 @@ def main():
 				build["aliases"].append(tag)
 			else:
 				print(f"Tag {tag} does not point to any build, skipped", file=sys.stderr)
+	upgrade_notes = {}
 	for build in builds.values():
 		build["aliases"].sort(key=lambda a: (a != "latest", -a.count("."), a))
+		version = build["version"][:3]
+		if version not in upgrade_notes:
+			upgrade_notes[version] = has_upgrade_notes(version)
+		build["upgrade_notes"] = upgrade_notes[version]
 
 	shutil.copytree(PAGES_DIR, output, dirs_exist_ok=True)
 	with open(os.path.join(output, "index.html"), "w", encoding="utf-8") as f:
