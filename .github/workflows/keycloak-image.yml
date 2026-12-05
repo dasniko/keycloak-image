@@ -208,6 +208,11 @@ jobs:
 
       - name: Build distribution
         working-directory: keycloak
+        env:
+          # 26.6.0-26.6.3 don't pin the Kiota generator, and the newest one generates code that doesn't compile against their
+          # runtime libraries (microsoft/kiota#7755). Upstream pinned this version from 26.6.4 on (keycloak/keycloak#49639),
+          # its own setting in package.json takes precedence for those tags.
+          KIOTA_VERSION: v1.31.1
         run: |
           set -euo pipefail
           ./mvnw -B -nsu -e package -DskipTests -pl quarkus/dist -am
