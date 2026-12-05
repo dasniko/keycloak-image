@@ -244,7 +244,11 @@ def render(image, builds):
 							by <a href="https://github.com/dasniko">dasniko</a>
 						</p>
 						<p class="disclaimer">
+							A community project, not affiliated with or endorsed by the Keycloak project.
 							Provided as is, without warranties or support of any kind. Use at your own risk.
+						</p>
+						<p class="disclaimer">
+							Keycloak&trade; is a trademark of The Linux Foundation&reg;. Keycloak is a Cloud Native Computing Foundation incubating project.
 						</p>
 						<ul id="copyright">
 							<li>Not an official Keycloak image</li><li>Generated {generated}</li><li>Design: <a href="https://html5up.net">HTML5 UP</a></li>

@@ -23,4 +23,10 @@ All available builds, the tags currently pointing to them and their digests are 
 docker run -p 8080:8080 ghcr.io/dasniko/keycloak:latest start-dev
 ```
 
-These images are not official Keycloak images.
+## Disclaimer
+
+This is a community project, not affiliated with or endorsed by the Keycloak project.
+These images are not official Keycloak images; they are provided as is, without warranties or support of any kind. Use at your own risk.
+
+Keycloak™ is a trademark of The Linux Foundation®. Keycloak is a Cloud Native Computing Foundation incubating project.
+For the trademarks of The Linux Foundation, see its [Trademark Usage](https://www.linuxfoundation.org/legal/trademark-usage) page.
