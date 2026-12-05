@@ -25,7 +25,7 @@ BUILD_TAG = re.compile(r"^(\d+)\.(\d+)\.(\d+)-(\d+)$")
 BASE_IMAGES_LABEL = os.environ.get("BASE_IMAGES_LABEL", "de.n-k.keycloak.base-images")
 PAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pages")
 FONT_AWESOME = "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
-TITLE = "Keycloak Community Container Images"
+TITLE = "Community Container Images for Keycloak"
 DESCRIPTION = ("Automatically built Keycloak container images for all bugfix releases of maintained release lines, "
 	"with all builds, tags and digests at a glance.")
 # JPEG on purpose: WebP isn't reliably shown in link previews (e.g. LinkedIn, older WhatsApp clients)
@@ -207,7 +207,7 @@ def render(image, builds):
 			<article id="top" class="wrapper style1">
 				<div class="container">
 					<header>
-						<h1>Keycloak <strong>Community Container Images</strong></h1>
+						<h1><strong>Community Container Images</strong> for Keycloak</h1>
 					</header>
 					<p>
 						Unofficial Keycloak container images, including bugfix releases of maintained release lines

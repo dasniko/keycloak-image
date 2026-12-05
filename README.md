@@ -1,4 +1,4 @@
-# Keycloak Community LTS Container Images
+# Community Container Images for Keycloak
 
 Maintained and provided by _Mr. Keycloak_ - [Niko Köbler](https://www.n-k.de) - [@dasniko](https://github.com/dasniko)
 

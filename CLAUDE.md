@@ -26,6 +26,8 @@ Manual runs (`workflow_dispatch`): `versions` = space-separated list to (re)buil
 
 ## Conventions
 
+- Naming/trademark: the project is called "Community Container Images for Keycloak", never "Keycloak <something>" (Linux Foundation trademark guidelines forbid the mark as part of a product name, referential "for Keycloak" is fine) and without "LTS" (upstream has none). README and the Pages footer carry a non-affiliation disclaimer and the LF trademark notice.
+
 - Formatting follows `.editorconfig`: **tabs** (width 2), LF line endings, final newline, max line length 140 (no limit for `*.md`). YAML cannot use tabs, so workflows use 2 spaces.
 - Third-party actions are pinned to their major version tag (e.g. `@v7`), not to a full version or commit SHA.
 - `.env` is git-ignored; use it for local secrets/config.
