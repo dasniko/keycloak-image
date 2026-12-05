@@ -16,6 +16,10 @@ code {
 
 #top {
 	text-align: center;
+	/* white overlay keeps the dark text readable where it overlaps the motif */
+	background-image: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.6)), url("images/background.webp");
+	background-size: cover;
+	background-position: center;
 }
 
 #top .pull {
